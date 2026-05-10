@@ -1,18 +1,33 @@
-const amqp = require('amqplib');
+const { Connection } = require('rabbitmq-client');
 require('dotenv').config();
 
 const RABBITMQ_URL = `amqp://${process.env.RABBITMQ_USER}:${process.env.RABBITMQ_PASS}@${process.env.RABBITMQ_HOST}:${process.env.RABBITMQ_PORT}`;
 
 async function publishMessage(message) {
-  const connection = await amqp.connect(RABBITMQ_URL);
-  const channel = await connection.createChannel();
-  const queue = 'messages';
 
-  await channel.assertQueue(queue, { durable: true });
-  channel.sendToQueue(queue, Buffer.from(JSON.stringify(message)), { persistent: true });
+  const rabbit = new Connection(RABBITMQ_URL)
 
-  await channel.close();
-  await connection.close();
+  const pub = rabbit.createPublisher({
+    confirm: true,
+    maxAttempts: 2,
+  })
+
+
+  // Or publish directly to a queue
+  await pub.send('user-events', Buffer.from(JSON.stringify(message))).then(() => {
+    console.log('Message published successfully')
+  }).catch((err) => {
+    console.log('Failed to publish message', err)
+  })
+
+  // Clean up when you receive a shutdown signal
+  async function onShutdown() {
+    await pub.close()
+
+    await rabbit.close()
+  }
+  process.on('SIGINT', onShutdown)
+  process.on('SIGTERM', onShutdown)
 }
 
 module.exports = { publishMessage };

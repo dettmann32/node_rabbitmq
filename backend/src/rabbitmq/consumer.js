@@ -1,35 +1,50 @@
-const amqp = require('amqplib');
-const pool = require('../config/database');
+const { Connection } = require('rabbitmq-client');
 require('dotenv').config();
 
-const RABBITMQ_URL = `amqp://${process.env.RABBITMQ_USER}:${process.env.RABBITMQ_PASS}@${process.env.RABBITMQ_HOST}:${process.env.RABBITMQ_PORT}`;
+const RABBITMQ_URL =
+  `amqp://${process.env.RABBITMQ_USER}:${process.env.RABBITMQ_PASS}@${process.env.RABBITMQ_HOST}:${process.env.RABBITMQ_PORT}`;
 
 async function startConsumer() {
-  const connection = await amqp.connect(RABBITMQ_URL);
-  const channel = await connection.createChannel();
-  const queue = 'messages';
 
-  await channel.assertQueue(queue, { durable: true });
-  console.log(`[Consumer] Aguardando mensagens na fila "${queue}"...`);
+  const rabbit = new Connection(RABBITMQ_URL);
 
-  channel.consume(queue, async (msg) => {
-    if (msg !== null) {
-      const data = JSON.parse(msg.content.toString());
-      console.log('[Consumer] Mensagem recebida:', data);
+  rabbit.on('error', (err) => {
+    console.log('RabbitMQ connection error', err);
+  });
 
+  rabbit.on('connection', () => {
+    console.log('Connection successfully established');
+  });
+
+  const sub = rabbit.createConsumer(
+    {
+      queue: 'user-events',
+      queueOptions: { durable: true },
+      qos: { prefetchCount: 2 },
+    },
+    async (msg) => {
       try {
-        await pool.execute(
-          'UPDATE messages SET status = ? WHERE id = ?',
-          ['processed', data.id]
-        );
-        console.log(`[Consumer] Mensagem ${data.id} processada com sucesso.`);
-        channel.ack(msg);
+        const data = JSON.parse(msg.body);
+
+        console.log('received message:', data);
+
       } catch (err) {
-        console.error('[Consumer] Erro ao processar mensagem:', err.message);
-        channel.nack(msg);
+        console.log('Error processing message', err);
       }
     }
+  );
+
+  sub.on('error', (err) => {
+    console.log('consumer error (user-events)', err);
   });
+
+  async function onShutdown() {
+    await sub.close();
+    await rabbit.close();
+  }
+
+  process.on('SIGINT', onShutdown);
+  process.on('SIGTERM', onShutdown);
 }
 
-module.exports = { startConsumer };
+module.exports = {startConsumer};

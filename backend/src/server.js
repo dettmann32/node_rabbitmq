@@ -17,7 +17,7 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
-startConsumer().catch(console.error);
+startConsumer();
 
 app.listen(PORT, () => {
   console.log(`[Server] Rodando em http://localhost:${PORT}`);
